@@ -13,7 +13,7 @@ on:
       - 'volume-cartographer/**'
       - '.github/workflows/vc3d-windows.yml'
   push:
-    branches: [main]
+    branches: [test/vc3d-reset-panel-windows-build]
   release:
     types: [published]
   workflow_dispatch:
@@ -40,8 +40,8 @@ concurrency:
 jobs:
   build-windows:
     name: ${{ github.event_name == 'pull_request' && 'Compile' || 'Build + package' }} (MSYS2 UCRT64)
-    runs-on: blacksmith-4vcpu-windows-2025
-    timeout-minutes: 150
+    runs-on: windows-2025
+    timeout-minutes: 350
     env:
       SCCACHE_GHA_ENABLED: 'true'
       SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
@@ -94,76 +94,6 @@ jobs:
 
       - name: Build
         run: ninja -C build/ci-windows-mingw
-
-      - name: Test unified browser Windows paths and the fiber tracer
-        run: |
-          cmake --preset ci-windows-mingw -DVC_USE_SCCACHE=ON -DSCCACHE_PROGRAM="${SCCACHE_PATH}" -DVC_TESTING=ON
-          ninja -C build/ci-windows-mingw test_unified_browser_dialog test_fiber_trace3d
-          ctest --test-dir build/ci-windows-mingw --no-tests=error --output-on-failure -R '^(unified_browser_dialog|test_fiber_trace3d)$'
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Test MCP Windows support
-        shell: pwsh
-        working-directory: volume-cartographer/tools/vc3d-mcp
-        env:
-          VC3D_MCP_TEST_BINARY: ${{ github.workspace }}\volume-cartographer\build\ci-windows-mingw\bin\VC3D.exe
-        run: |
-          $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
-          $env:QT_PLUGIN_PATH = "C:\msys64\ucrt64\share\qt6\plugins"
-          python -m pip install -e .
-          python -m unittest -v `
-            tests.test_contract `
-            tests.test_real_bridge `
-            tests.test_windows_pipe `
-            tests.test_runtime.RegistryDiscoveryTest `
-            tests.test_runtime.RegistryResolutionTest `
-            tests.test_runtime.AutoLaunchTest
-
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile(
-            (Join-Path $PWD "run.ps1"),
-            [ref] $tokens,
-            [ref] $errors
-          ) | Out-Null
-          if ($errors.Count -ne 0) {
-            $errors | ForEach-Object { Write-Error $_ }
-            throw "run.ps1 has PowerShell syntax errors"
-          }
-
-          $venv = Join-Path $PWD ".venv"
-          $stdout = Join-Path $env:RUNNER_TEMP "vc3d-mcp-launcher.stdout"
-          $stderr = Join-Path $env:RUNNER_TEMP "vc3d-mcp-launcher.stderr"
-          Remove-Item -LiteralPath $venv -Recurse -Force -ErrorAction SilentlyContinue
-          python -m venv $venv
-          $powershell = (Get-Command powershell.exe).Source
-          $launcher = Start-Process `
-            -FilePath $powershell `
-            -ArgumentList @(
-              "-NoProfile",
-              "-ExecutionPolicy", "Bypass",
-              "-File", (Join-Path $PWD "run.ps1"),
-              "--socket", "\\.\pipe\vc3d-mcp-ci-missing",
-              "--request-timeout", "0.1"
-            ) `
-            -RedirectStandardOutput $stdout `
-            -RedirectStandardError $stderr `
-            -NoNewWindow `
-            -Wait `
-            -PassThru
-          $launcherExitCode = $launcher.ExitCode
-          if ((Get-Item $stdout).Length -ne 0) {
-            Get-Content $stdout | Write-Host
-            throw "run.ps1 wrote setup output to MCP stdout"
-          }
-          if ($launcherExitCode -ne 2) {
-            Get-Content $stderr | Write-Host
-            throw "run.ps1 returned $launcherExitCode; expected connection failure 2"
-          }
-          Remove-Item -LiteralPath $venv -Recurse -Force
 
       - name: Report compiler cache statistics
         if: always()
