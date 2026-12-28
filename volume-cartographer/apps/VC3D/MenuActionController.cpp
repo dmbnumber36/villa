@@ -668,6 +668,7 @@ void MenuActionController::resetOpenDataProject()
             if (!_window->CloseVolume()) throw std::runtime_error("Pending edits prevented reset");
             _window->_state->setVpkg(std::move(package));
             _window->refreshCurrentVolumePackageUi();
+            _window->UpdateView();
         } catch (const std::exception& error) {
             QMessageBox::warning(_window, tr("Reset failed"), QString::fromUtf8(error.what()));
         }
